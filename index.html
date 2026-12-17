@@ -314,9 +314,13 @@ is played out instantly. Settings apply from the next deal.</p>
 <p><b>Pot odds</b> is the share of the final pot you need to win if nobody
 behind you comes in. When no one has put money in yet, it's the price against
 one caller, since if everyone folds you take the antes.</p>
-<p><b>My equity</b> is your share of the pot (half per board on double board)
-against random hands, sampled from what you can actually see (your cards and
-the flops).</p>
+<p><b>My equity</b> is your share of the pot (half per board on double board).
+Once someone has put money in, it is against the hands they would have put
+money in with: each bot's range is every hand its rule pots in the spot it was
+in, drawn from the cards you can't see. It takes a second or two to land. It
+turns green when it beats the pot odds. The smaller line underneath, and the
+number before anyone is in, is against everyone still live holding random
+hands.</p>
 <p><b>Boards.</b> Double deals two flops, each worth half the pot; Single deals
 one flop for the whole pot (PLO5 seats 9 on single board, 8 on double).</p>
 <p><b>Coach</b> rings the right button at your decision and says what the other
@@ -647,7 +651,8 @@ function newHand(spec){
      pot:n*A,street:0,phase:"action",actor:null,hero:null,result:null};
   for(let s=0;s<n;s++)sess.net[NAMES[s]]=(sess.net[NAMES[s]]||0)-A;
   sess.hands++;
-  if(G.scoring==="ranges")G.poolP=buildPool(G);
+  // the bots' ranges: Ranges scoring, and the on-screen equity against the players already in
+  G.poolP=buildPool(G);
   render();
   timer=setTimeout(step,delay()*.6);
 }
@@ -670,7 +675,7 @@ function step(){
     }
     if(s===0){
       G.phase="hero";G.hero=heroInfo();
-      if(G.scoring==="ranges")startRange();
+      if(G.scoring==="ranges"||G.hero.k)startRange();
       render();return;
     }
     render();
@@ -871,6 +876,7 @@ function startRange(){
   rangeScore(g,snap).then(res=>{
     if(!res)return;
     g.hero.range=res;
+    if(g.entry&&res.eqIn!=null)g.entry.eqRange=res.eqIn;
     if(g.entry)applyRange(g);
     if(G===g)render();
   });
@@ -986,6 +992,7 @@ function done(){
   if(!ranged){sess.ev+=ev;if(edge!=null&&edge<0)sess.lost+=edge;}
   const entry={no:G.no,pos:G.pos[0],cards:G.hands[0],play:h?h.choice:"—",
     eqLive:h?h.eqLive:null,need:h?h.need:null,
+    eqRange:h&&h.range&&h.range.eqIn!=null?h.range.eqIn:undefined,
     trueEq:me.in?(G.result.heroEq??null):(G.result.foldEq??null),
     net,ev,edge,field:h?h.L:null,pending:ranged||undefined,
     replay:!G.replay?undefined:G.replay.mode==="edit"?"✎":(G.replay.mode==="same"?"↻":"↻r")+G.replay.of,
@@ -1054,7 +1061,10 @@ function stageHTML(){
     const cards=G.hands[s].map(c=>reveal?cardHTML(c):backHTML()).join("");
     let eqv="";
     if(G.phase==="done"&&G.result.fieldEq&&G.result.fieldEq[s]!=null)eqv=`<span class="eqp">${Math.round(G.result.fieldEq[s]*100)}%</span>`;
-    else if(hero&&G.phase==="hero"&&show.eq)eqv=`<span class="eqp">${Math.round(G.hero.eqLive*100)}%</span>`;
+    else if(hero&&G.phase==="hero"&&show.eq){
+      const h=G.hero,v=h.k?(h.range?h.range.eqIn:null):h.eqLive;
+      eqv=`<span class="eqp">${v==null?"…":Math.round(v*100)+"%"}</span>`;
+    }
     const net=sess.net[NAMES[s]]||0;
     html+=`<div class="seat${hero?" hero":""}${st.folded?" folded":""}${G.actor===s?" acting":""}${st.won>0&&G.phase==="done"?" won":""}" style="left:${x}%;top:${y}%">`+
       `<div class="cards">${cards}</div>`+
@@ -1086,13 +1096,17 @@ function infoHTML(){
   if(G.phase==="hero"){
     const h=G.hero,rows=[];
     if(show.eq){
-      const cls=h.eqLive>h.avg?"good":"bad";
-      rows.push(`<div class="row"><span class="k">Equity</span><b class="${cls}">${pct(h.eqLive)}</b>`+
-        `<span class="msg">vs ${h.L-1} live · average share ${pct(h.avg)}</span></div>`);
-      if(h.k&&G.scoring==="ranges")rows.push(`<div class="row"><span class="k"></span><b>${h.range?pct(h.range.eqIn):"…"}</b>`+
-        `<span class="msg">vs the ${h.k} already in (their ranges)</span></div>`);
-      else if(h.eqIn!=null)rows.push(`<div class="row"><span class="k"></span><b>${pct(h.eqIn)}</b>`+
-        `<span class="msg">vs the ${h.k} already in</span></div>`);
+      if(h.k){
+        // against the hands the players already in would have put money in with
+        const eq=h.range?h.range.eqIn:null,cls=eq==null?"":eq>=h.need?"good":"bad";
+        rows.push(`<div class="row"><span class="k">Equity</span><b class="${cls}">${eq==null?"…":pct(eq)}</b>`+
+          `<span class="msg">vs the ${h.k} already in, on the hands they'd put money in with${eq==null?" (working it out)":""}</span></div>`);
+        rows.push(`<div class="row"><span class="k"></span><span class="msg">vs all ${h.L-1} live as random hands: ${pct(h.eqLive)} · average share ${pct(h.avg)}</span></div>`);
+      }else{
+        const cls=h.eqLive>h.avg?"good":"bad";
+        rows.push(`<div class="row"><span class="k">Equity</span><b class="${cls}">${pct(h.eqLive)}</b>`+
+          `<span class="msg">no one in yet: vs ${h.L-1} live as random hands · average share ${pct(h.avg)}</span></div>`);
+      }
     }
     if(show.odds)rows.push(h.k?
       `<div class="row"><span class="k">Pot odds</span><b>${pct(h.need)}</b>`+
@@ -1119,11 +1133,11 @@ function infoHTML(){
   if(e.play==="—"){
     rows.push(`<div class="row"><span class="k">Result</span>${res}<span class="msg">${G.seat[0].won?"folded around to you":"hand ended before your turn"}</span></div>`);
   }else if(e.play==="POT"){
-    rows.push(`<div class="row"><span class="k">Result</span>${res}<span class="msg">you potted with ${pct(e.eqLive)} vs the field (needed ${pct(e.need)})</span></div>`);
+    rows.push(`<div class="row"><span class="k">Result</span>${res}<span class="msg">you potted with ${e.eqRange!=null?pct(e.eqRange)+" vs the ranges already in":pct(e.eqLive)+" vs the field"} (needed ${pct(e.need)})</span></div>`);
     if(!G.result.uncontested)rows.push(`<div class="row"><span class="k">Flop eq</span><b>${pct(e.trueEq)}</b>`+
       `<span class="msg">vs ${live().length-1} random hand${live().length>2?"s":""} (the number that went in)${e.ev!=null&&!e.rng&&!e.pending?` · EV ${sfmt(e.ev)}`:""}</span></div>`);
   }else{
-    rows.push(`<div class="row"><span class="k">Result</span>${res}<span class="msg">you folded ${pct(e.eqLive)} vs the field (needed ${pct(e.need)})</span></div>`);
+    rows.push(`<div class="row"><span class="k">Result</span>${res}<span class="msg">you folded ${e.eqRange!=null?pct(e.eqRange)+" vs the ranges already in":pct(e.eqLive)+" vs the field"} (needed ${pct(e.need)})</span></div>`);
     const a=G.hero&&G.hero.alt;
     if(a&&a.opp)rows.push(`<div class="row"><span class="k">If potted</span><b>${pct(a.eq)}</b>`+
       `<span class="msg">vs ${a.opp} random hand${a.opp>1?"s":""} (${a.opp} would have been in) · would have needed ${pct(G.result.foldNeed)}</span></div>`);
