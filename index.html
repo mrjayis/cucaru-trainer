@@ -936,24 +936,30 @@ const SC={
   TOP2:{n:"Top two pair",p:6,d:"The flop's top two cards paired, and few holdings beat it."},
   TB:{n:"Top and bottom pair",p:4,d:"The flop's top and bottom cards paired, and few holdings beat it."},
   BOT2:{n:"Bottom two pair",p:3,d:"The flop's bottom two cards paired, and few holdings beat it."},
-  WRAP:{n:"Wrap",p:3,d:"8 or more straight outs, or a lower flush draw plus a straight draw."},
+  WRAP:{n:"Wrap or combo draw",p:4,d:"Three or more turn ranks make you a straight, or a lower flush draw plus any straight draw."},
+  OE:{n:"Open-ender",p:2,d:"Two turn ranks make you a straight: an open-ender or double gutshot."},
   FD:{n:"Flush draw",p:2,d:"A flush draw that isn't the nut one."},
   TP:{n:"Top pair",p:2,d:"Top pair, or a pocket pair above the board."},
-  GUT:{n:"Gutshot",p:1,d:"4 to 7 straight outs: a gutshot or double gutshot."},
+  GUT:{n:"Gutshot",p:1,d:"One turn rank makes you a straight."},
+  NFDx:{n:"Nut flush draw, paired board",p:2,d:"The nut flush draw on a paired flop: a full house is often out or coming."},
+  WRAPx:{n:"Wrap or combo draw, paired or monotone",p:2,d:"A wrap (or flush draw plus straight draw) on a paired or monotone flop: the straight often loses."},
+  OEx:{n:"Open-ender, paired or monotone",p:0,d:"Two straight ranks on a paired or monotone flop: the straight often loses."},
+  FDx:{n:"Flush draw, paired board",p:1,d:"A lower flush draw on a paired flop."},
+  GUTx:{n:"Gutshot, paired or monotone",p:0,d:"One straight rank on a paired or monotone flop."},
   ZERO:{n:"Nothing",p:0,d:"A lower pair, two pair that many holdings beat, only the board's pair, or nothing."}
 };
 // [cut, % of test spots where potting was right, test spots] for first in, 1, 2, 3+ already in (classes.json; every
-// seat since 2026-12-22; two pair split into top two / top and bottom / bottom two the same day). BTN first in is null: everyone folding to the button ends the hand. A seat's
+// seat since 2026-12-22; two pair split into top two / top and bottom / bottom two straight draws counted by ranks, and paired/monotone-flop draws split off the same day). BTN first in is null: everyone folding to the button ends the hand. A seat's
 // row stops at the most players who can be in before it (BB: only the SB; UTG: SB and BB).
 const SC_CUT={SB:[[5,34.6,8090]],
   BB:[[5,39.5,6850],[6,26.6,2674]],
-  UTG:[[4,44.3,4952],[6,27.9,3816],[7,22.2,862]],
-  UTG1:[[4,50.8,3450],[5,32.0,4076],[7,22.4,1932],[7,17.7,237]],
+  UTG:[[5,44.3,4952],[6,27.9,3816],[7,22.2,862]],
+  UTG1:[[4,50.8,3450],[6,32.0,4076],[7,22.4,1932],[7,17.7,237]],
   MP:[[3,59.6,1942],[5,34.4,3263],[6,22.3,2364],[8,16.2,610]],
   LJ:[[2,69.6,1603],[5,39.6,3151],[6,28.1,3469],[7,18.8,1513]],
-  HJ:[[1,85.4,871],[4,46.9,2123],[5,28.8,3092],[7,20.0,2184]],
-  CO:[[0,99.6,528],[4,53.4,1707],[5,34.3,3008],[7,22.0,3089]],
-  BTN:[null,[2,68.3,1213],[5,42.3,3391],[7,23.2,4867]]};
+  HJ:[[1,85.4,871],[4,46.9,2123],[6,28.8,3092],[7,20.0,2184]],
+  CO:[[0,99.6,528],[4,53.4,1707],[6,34.3,3008],[7,22.0,3089]],
+  BTN:[null,[3,68.3,1213],[5,42.3,3391],[7,23.2,4867]]};
 const SC_SPOT=["first in","1 already in","2 already in","3+ already in"];
 function scFeats(h,f,deck){
   const rk=c=>c>>2,su=c=>c&3,P=PAIRS[h.length];
@@ -986,27 +992,48 @@ function scFeats(h,f,deck){
     const x=eval5i(deck[i],deck[j],f[0],f[1],f[2]);
     if(x>v&&!seen.has(x)){seen.add(x);nr++;}
   }
-  return{cat,fd,nfd,so,nr};
+  // straight ranks: how many turn ranks (with a live card left) give you a straight (2026-12-22, Jay: an
+  // open-ender with one out on the other board showed as a gutshot when draws were counted by live outs)
+  let sr=0;
+  if(cat<4){
+    const hr=h.map(rk),fr=f.map(rk),live=new Set(deck.map(rk));
+    const st=a=>{const u=new Set(a);if(u.size<5)return false;const m=Math.max(...u),n=Math.min(...u);
+      return m-n===4||[12,0,1,2,3].every(x=>u.has(x));};
+    for(const r of live){
+      const b=fr.concat(r);let mk=false;
+      for(const[i,j]of P){
+        for(let a=0;a<4&&!mk;a++)for(let x=a+1;x<4&&!mk;x++)for(let y=x+1;y<4&&!mk;y++)
+          if(st([hr[i],hr[j],b[a],b[x],b[y]]))mk=true;
+        if(mk)break;
+      }
+      if(mk)sr++;
+    }
+  }
+  return{cat,fd,nfd,so,nr,sr};
 }
 function scClass(F,h,f){
   if(F.nr===0)return"NUTS";
   if(F.cat>=3)return F.nr<=2?"NEAR":"MADE";
-  if(F.nfd)return"NFD";
+  const hr=h.map(c=>c>>2),fr=f.map(c=>c>>2),top=Math.max(...fr);
+  // draws on a paired or monotone flop get their own weaker "x" classes; top pair beats the weak ones there
+  // (2026-12-22, Jay: "do you count a wrap as 4 even on a monotone flop?" / "or ... on a paired board?")
+  const x=new Set(fr).size<3||new Set(f.map(c=>c&3)).size===1?"x":"";
+  const pocket=[...new Set(hr)].filter(r=>hr.filter(q=>q===r).length>=2&&!fr.includes(r));
+  const tp=F.cat===1&&(hr.includes(top)||(pocket.length>0&&Math.max(...pocket)>top));
+  if(F.nfd)return"NFD"+x;
   if(F.cat===2&&F.nr<=6){
     // which two pair, by the flop ranks you hold (2026-12-22, Jay: bottom two was showing as top two)
-    const hr=h.map(c=>c>>2),u=[...new Set(f.map(c=>c>>2))].sort((a,b)=>b-a);
+    const u=[...new Set(fr)].sort((p,q)=>q-p);
     if(u.length<3)return"BOT2";
     const[t,m]=u.map(r=>hr.includes(r));
     return t&&m?"TOP2":t?"TB":"BOT2";
   }
-  if(F.so>=8||(F.fd&&F.so>=4))return"WRAP";
-  if(F.fd)return"FD";
-  if(F.cat===1){
-    const hr=h.map(c=>c>>2),fr=f.map(c=>c>>2),top=Math.max(...fr);
-    const pocket=[...new Set(hr)].filter(r=>hr.filter(x=>x===r).length>=2&&!fr.includes(r));
-    if(hr.includes(top)||(pocket.length&&Math.max(...pocket)>top))return"TP";
-  }
-  if(F.so>=4)return"GUT";
+  if(F.sr>=3||(F.fd&&F.sr>=1))return"WRAP"+x;
+  if(x&&tp)return"TP";
+  if(F.sr===2)return"OE"+x;
+  if(F.fd)return"FD"+x;
+  if(tp)return"TP";
+  if(F.sr===1)return"GUT"+x;
   return"ZERO";
 }
 function handScore(k){
