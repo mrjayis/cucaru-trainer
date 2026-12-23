@@ -940,11 +940,18 @@ const SC={
   GUT:{n:"Gutshot",p:1,d:"4 to 7 straight outs: a gutshot or double gutshot."},
   ZERO:{n:"Nothing",p:0,d:"A lower pair, bottom two pair, only the board's pair, or nothing."}
 };
-// [cut, % of test spots where potting was right, test spots] for first in, 1, 2, 3+ already in (classes.json)
+// [cut, % of test spots where potting was right, test spots] for first in, 1, 2, 3+ already in (classes.json; every
+// seat since 2026-12-22, same points). BTN first in is null: everyone folding to the button ends the hand. A seat's
+// row stops at the most players who can be in before it (BB: only the SB; UTG: SB and BB).
 const SC_CUT={SB:[[5,34.6,8090]],
+  BB:[[5,39.5,6850],[6,26.6,2674]],
+  UTG:[[5,44.3,4952],[6,27.9,3816],[6,22.2,862]],
+  UTG1:[[4,50.8,3450],[5,32.0,4076],[7,22.4,1932],[7,17.7,237]],
   MP:[[3,59.6,1942],[5,34.4,3263],[6,22.3,2364],[8,16.2,610]],
+  LJ:[[2,69.6,1603],[5,39.6,3151],[6,28.1,3469],[7,18.8,1513]],
   HJ:[[1,85.4,871],[4,46.9,2123],[6,28.8,3092],[7,20.0,2184]],
-  CO:[[0,99.6,528],[4,53.4,1707],[5,34.3,3008],[7,22.0,3089]]};
+  CO:[[0,99.6,528],[4,53.4,1707],[5,34.3,3008],[7,22.0,3089]],
+  BTN:[null,[2,68.3,1213],[5,42.3,3391],[6,23.2,4867]]};
 const SC_SPOT=["first in","1 already in","2 already in","3+ already in"];
 function scFeats(h,f,deck){
   const rk=c=>c>>2,su=c=>c&3,P=PAIRS[h.length];
@@ -1005,7 +1012,7 @@ function handScore(k){
   if(G.H!==4)off.push(`PLO${G.H}`);
   if(G.NB!==2)off.push("single board");
   if(G.bots!=="standard")off.push(`${G.bots} bots`);
-  const row=!off.length&&SC_CUT[seat]?SC_CUT[seat][Math.min(k,3)]:null;
+  const row=!off.length&&SC_CUT[seat]?SC_CUT[seat][Math.min(k,SC_CUT[seat].length-1)]:null;
   return{boards,total,seat,k,off,cut:row?row[0]:null,right:row?row[1]:null,n:row?row[2]:null,
     pot:row?total>=row[0]:null};
 }
@@ -1018,12 +1025,12 @@ function scoreHTML(sc,h){
   }else{
     rows.push(`<div class="row"><span class="k">Hand score</span><b>${sc.total}</b><span class="msg">`+
       (sc.off.length?`no cut: the cuts were fit 9-handed, PLO4, double board vs standard bots; this is ${sc.off.join(", ")}`:
-        `no cut measured for the ${sc.seat}: the study covered SB, MP, HJ and CO`)+`</span></div>`);
+        `no cut measured for the ${sc.seat} in this spot`)+`</span></div>`);
   }
   sc.boards.forEach((c,b)=>rows.push(`<div class="row scrow"><span class="k"></span><span class="msg"><b>${names[b]}: ${SC[c].n} `+
     `${c==="NUTS"||c==="NFD"?"(always pot)":"+"+SC[c].p}</b> · ${SC[c].d}</span></div>`));
   if(sc.cut!=null){
-    const ladder=SC_CUT[sc.seat].map((r,i)=>`${SC_SPOT[i]} ${r[0]===0?"pot all":r[0]}`).join(", ");
+    const ladder=SC_CUT[sc.seat].map((r,i)=>r?`${SC_SPOT[i]} ${r[0]===0?"pot all":r[0]}`:null).filter(Boolean).join(", ");
     const why=sc.k?`${sc.k} already potted: each is a hand that chose to put money in, so the bar rises with every one`:
       h.behind?`first in with ${h.behind} still to act: if they all fold you win the antes, so the fewer behind, the lower the bar`:
       `first in with no one behind`;
