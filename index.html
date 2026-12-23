@@ -963,6 +963,12 @@ const SC_CUT={SB:[[5,34.6,8090]],
   HJ:[[1,85.4,871],[4,46.9,2123],[6,28.8,3092],[7,20.0,2184]],
   CO:[[0,99.6,528],[4,53.4,1707],[6,34.3,3008],[7,22.0,3089]],
   BTN:[null,[3,68.3,1213],[5,42.3,3391],[7,23.2,4867]]};
+const SC_BONUS={oe:[1,"open-ender"],fd:[2,"flush draw"],big:[4,"wrap or combo draw"]};
+function scInfo(c){
+  if(!c.includes("+"))return SC[c];
+  const[k,d]=c.split("+"),b=SC[k],[p,nm]=SC_BONUS[d];
+  return{n:`${b.n} + ${nm}`,p:b.p+p,d:`${b.d} Plus a${d==="oe"?"n":""} ${nm}: +${p}.`};
+}
 const SC_SPOT=["first in","1 already in","2 already in","3+ already in"];
 function scFeats(h,f,deck){
   const rk=c=>c>>2,su=c=>c&3,P=PAIRS[h.length];
@@ -1016,7 +1022,10 @@ function scFeats(h,f,deck){
 }
 function scClass(F,h,f){
   if(F.nr===0)return"NUTS";
-  if(F.cat>=3)return F.nr<=2?"NEAR":"MADE";
+  // a made hand with a draw too gets a bonus (2026-12-22, Jay: bottom two + open-ender "should that count as
+  // more?"): class "BOT2+oe" etc., points = class + SC_BONUS (one fit across two pair and other made hands)
+  const md=F.sr>=3||(F.fd&&F.sr>=1)?"+big":F.sr===2?"+oe":F.fd?"+fd":"";
+  if(F.cat>=3)return F.nr<=2?"NEAR":"MADE"+md;
   const hr=h.map(c=>c>>2),fr=f.map(c=>c>>2),top=Math.max(...fr);
   // draws on a paired or monotone flop get their own weaker "x" classes; top pair beats the weak ones there
   // (2026-12-22, Jay: "do you count a wrap as 4 even on a monotone flop?" / "or ... on a paired board?")
@@ -1027,9 +1036,9 @@ function scClass(F,h,f){
   if(F.cat===2&&F.nr<=6){
     // which two pair, by the flop ranks you hold (2026-12-22, Jay: bottom two was showing as top two)
     const u=[...new Set(fr)].sort((p,q)=>q-p);
-    if(u.length<3)return"BOT2";
+    if(u.length<3)return"BOT2"+md;
     const[t,m]=u.map(r=>hr.includes(r));
-    return t&&m?"TOP2":t?"TB":"BOT2";
+    return(t&&m?"TOP2":t?"TB":"BOT2")+md;
   }
   // top pair plus a draw on a plain flop scores more (2026-12-22); top pair + gutshot stays top pair
   if(F.sr>=3||(F.fd&&F.sr>=1))return tp&&!x?"TPWRAP":"WRAP"+x;
@@ -1044,7 +1053,7 @@ function handScore(k){
   const h=G.hands[0],used=new Set(h.concat(...G.flops));
   const deck=[...Array(52).keys()].filter(c=>!used.has(c));
   const boards=G.flops.map(f=>scClass(scFeats(h,f,deck),h,f));
-  const total=boards.reduce((s,c)=>s+SC[c].p,0),seat=G.pos[0];
+  const total=boards.reduce((s,c)=>s+scInfo(c).p,0),seat=G.pos[0];
   // the cuts only mean something in the game they were fit on
   const off=[];
   if(G.n!==9)off.push(`${G.n}-handed`);
@@ -1066,8 +1075,8 @@ function scoreHTML(sc,h){
       (sc.off.length?`no cut: the cuts were fit 9-handed, PLO4, double board vs standard bots; this is ${sc.off.join(", ")}`:
         `no cut measured for the ${sc.seat} in this spot`)+`</span></div>`);
   }
-  sc.boards.forEach((c,b)=>rows.push(`<div class="row scrow"><span class="k"></span><span class="msg"><b>${names[b]}: ${SC[c].n} `+
-    `${c==="NUTS"||c==="NFD"?"(always pot)":"+"+SC[c].p}</b> · ${SC[c].d}</span></div>`));
+  sc.boards.forEach((c,b)=>rows.push(`<div class="row scrow"><span class="k"></span><span class="msg"><b>${names[b]}: ${scInfo(c).n} `+
+    `${c==="NUTS"||c==="NFD"?"(always pot)":"+"+scInfo(c).p}</b> · ${scInfo(c).d}</span></div>`));
   if(sc.cut!=null){
     const ladder=SC_CUT[sc.seat].map((r,i)=>r?`${SC_SPOT[i]} ${r[0]===0?"pot all":r[0]}`:null).filter(Boolean).join(", ");
     const why=sc.k?`${sc.k} already potted: each is a hand that chose to put money in, so the bar rises with every one`:
@@ -1309,7 +1318,7 @@ function infoHTML(){
     const same=sc.pot===(e.play==="POT"),names=G.NB>1?["top","bottom"]:["board"];
     rows.push(`<div class="row"><span class="k">Hand score</span><b class="${sc.cut==null?"":same?"good":"bad"}">${sc.total}${sc.cut!=null?` vs ${sc.cut}`:""}</b>`+
       `<span class="msg">${sc.cut!=null?`the rule says ${sc.pot?"POT":"FOLD"}${same?", like you":`; you ${e.play==="POT"?"potted":"folded"}`} · `:"no cut for this spot · "}`+
-      sc.boards.map((c,b)=>`${names[b]} ${SC[c].n.toLowerCase()} ${c==="NUTS"||c==="NFD"?"(always pot)":"+"+SC[c].p}`).join(", ")+`</span></div>`);
+      sc.boards.map((c,b)=>`${names[b]} ${scInfo(c).n.toLowerCase()} ${c==="NUTS"||c==="NFD"?"(always pot)":"+"+scInfo(c).p}`).join(", ")+`</span></div>`);
   }
   if(e.pending)rows.push(`<div class="row"><span class="k">Ranges</span><b>…</b><span class="msg">pricing the decision against the bots' ranges</span></div>`);
   else if(e.rng){
