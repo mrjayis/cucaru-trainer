@@ -933,25 +933,27 @@ const SC={
   NEAR:{n:"Near-nuts",p:7,d:"A set, straight or flush that only one or two holdings beat."},
   NFD:{n:"Nut flush draw",p:8,d:"Two cards of the flop's two-tone suit, one of them the highest card left in it."},
   MADE:{n:"Strong",p:5,d:"Any other set, trips, straight, flush or full house."},
-  TOP2:{n:"Top two pair",p:4,d:"Two pair that few holdings beat: top two, usually."},
+  TOP2:{n:"Top two pair",p:6,d:"The flop's top two cards paired, and few holdings beat it."},
+  TB:{n:"Top and bottom pair",p:4,d:"The flop's top and bottom cards paired, and few holdings beat it."},
+  BOT2:{n:"Bottom two pair",p:3,d:"The flop's bottom two cards paired, and few holdings beat it."},
   WRAP:{n:"Wrap",p:3,d:"8 or more straight outs, or a lower flush draw plus a straight draw."},
   FD:{n:"Flush draw",p:2,d:"A flush draw that isn't the nut one."},
   TP:{n:"Top pair",p:2,d:"Top pair, or a pocket pair above the board."},
   GUT:{n:"Gutshot",p:1,d:"4 to 7 straight outs: a gutshot or double gutshot."},
-  ZERO:{n:"Nothing",p:0,d:"A lower pair, bottom two pair, only the board's pair, or nothing."}
+  ZERO:{n:"Nothing",p:0,d:"A lower pair, two pair that many holdings beat, only the board's pair, or nothing."}
 };
 // [cut, % of test spots where potting was right, test spots] for first in, 1, 2, 3+ already in (classes.json; every
-// seat since 2026-12-22, same points). BTN first in is null: everyone folding to the button ends the hand. A seat's
+// seat since 2026-12-22; two pair split into top two / top and bottom / bottom two the same day). BTN first in is null: everyone folding to the button ends the hand. A seat's
 // row stops at the most players who can be in before it (BB: only the SB; UTG: SB and BB).
 const SC_CUT={SB:[[5,34.6,8090]],
   BB:[[5,39.5,6850],[6,26.6,2674]],
-  UTG:[[5,44.3,4952],[6,27.9,3816],[6,22.2,862]],
+  UTG:[[4,44.3,4952],[6,27.9,3816],[7,22.2,862]],
   UTG1:[[4,50.8,3450],[5,32.0,4076],[7,22.4,1932],[7,17.7,237]],
   MP:[[3,59.6,1942],[5,34.4,3263],[6,22.3,2364],[8,16.2,610]],
   LJ:[[2,69.6,1603],[5,39.6,3151],[6,28.1,3469],[7,18.8,1513]],
-  HJ:[[1,85.4,871],[4,46.9,2123],[6,28.8,3092],[7,20.0,2184]],
+  HJ:[[1,85.4,871],[4,46.9,2123],[5,28.8,3092],[7,20.0,2184]],
   CO:[[0,99.6,528],[4,53.4,1707],[5,34.3,3008],[7,22.0,3089]],
-  BTN:[null,[2,68.3,1213],[5,42.3,3391],[6,23.2,4867]]};
+  BTN:[null,[2,68.3,1213],[5,42.3,3391],[7,23.2,4867]]};
 const SC_SPOT=["first in","1 already in","2 already in","3+ already in"];
 function scFeats(h,f,deck){
   const rk=c=>c>>2,su=c=>c&3,P=PAIRS[h.length];
@@ -990,7 +992,13 @@ function scClass(F,h,f){
   if(F.nr===0)return"NUTS";
   if(F.cat>=3)return F.nr<=2?"NEAR":"MADE";
   if(F.nfd)return"NFD";
-  if(F.cat===2&&F.nr<=6)return"TOP2";
+  if(F.cat===2&&F.nr<=6){
+    // which two pair, by the flop ranks you hold (2026-12-22, Jay: bottom two was showing as top two)
+    const hr=h.map(c=>c>>2),u=[...new Set(f.map(c=>c>>2))].sort((a,b)=>b-a);
+    if(u.length<3)return"BOT2";
+    const[t,m]=u.map(r=>hr.includes(r));
+    return t&&m?"TOP2":t?"TB":"BOT2";
+  }
   if(F.so>=8||(F.fd&&F.so>=4))return"WRAP";
   if(F.fd)return"FD";
   if(F.cat===1){
