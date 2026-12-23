@@ -939,8 +939,11 @@ const SC={
   WRAP:{n:"Wrap or combo draw",p:4,d:"Three or more turn ranks make you a straight, or a lower flush draw plus any straight draw."},
   OE:{n:"Open-ender",p:2,d:"Two turn ranks make you a straight: an open-ender or double gutshot."},
   FD:{n:"Flush draw",p:2,d:"A flush draw that isn't the nut one."},
-  TP:{n:"Top pair",p:2,d:"Top pair, or a pocket pair above the board."},
+  TP:{n:"Top pair",p:2,d:"Top pair, or a pocket pair above the board (a gutshot with it adds nothing)."},
   GUT:{n:"Gutshot",p:1,d:"One turn rank makes you a straight."},
+  TPWRAP:{n:"Top pair + wrap",p:5,d:"Top pair plus a wrap or combo draw."},
+  TPOE:{n:"Top pair + open-ender",p:3,d:"Top pair plus two turn ranks that make you a straight."},
+  TPFD:{n:"Top pair + flush draw",p:4,d:"Top pair plus a flush draw that isn't the nut one."},
   NFDx:{n:"Nut flush draw, paired board",p:2,d:"The nut flush draw on a paired flop: a full house is often out or coming."},
   WRAPx:{n:"Wrap or combo draw, paired or monotone",p:2,d:"A wrap (or flush draw plus straight draw) on a paired or monotone flop: the straight often loses."},
   OEx:{n:"Open-ender, paired or monotone",p:0,d:"Two straight ranks on a paired or monotone flop: the straight often loses."},
@@ -949,13 +952,13 @@ const SC={
   ZERO:{n:"Nothing",p:0,d:"A lower pair, two pair that many holdings beat, only the board's pair, or nothing."}
 };
 // [cut, % of test spots where potting was right, test spots] for first in, 1, 2, 3+ already in (classes.json; every
-// seat since 2026-12-22; two pair split into top two / top and bottom / bottom two straight draws counted by ranks, and paired/monotone-flop draws split off the same day). BTN first in is null: everyone folding to the button ends the hand. A seat's
+// seat since 2026-12-22; two pair split into top two / top and bottom / bottom two straight draws counted by ranks, paired/monotone-flop draws split off, and top pair + draw classes, all the same day). BTN first in is null: everyone folding to the button ends the hand. A seat's
 // row stops at the most players who can be in before it (BB: only the SB; UTG: SB and BB).
 const SC_CUT={SB:[[5,34.6,8090]],
   BB:[[5,39.5,6850],[6,26.6,2674]],
   UTG:[[5,44.3,4952],[6,27.9,3816],[7,22.2,862]],
   UTG1:[[4,50.8,3450],[6,32.0,4076],[7,22.4,1932],[7,17.7,237]],
-  MP:[[3,59.6,1942],[5,34.4,3263],[6,22.3,2364],[8,16.2,610]],
+  MP:[[3,59.6,1942],[5,34.4,3263],[7,22.3,2364],[8,16.2,610]],
   LJ:[[2,69.6,1603],[5,39.6,3151],[6,28.1,3469],[7,18.8,1513]],
   HJ:[[1,85.4,871],[4,46.9,2123],[6,28.8,3092],[7,20.0,2184]],
   CO:[[0,99.6,528],[4,53.4,1707],[6,34.3,3008],[7,22.0,3089]],
@@ -1028,10 +1031,11 @@ function scClass(F,h,f){
     const[t,m]=u.map(r=>hr.includes(r));
     return t&&m?"TOP2":t?"TB":"BOT2";
   }
-  if(F.sr>=3||(F.fd&&F.sr>=1))return"WRAP"+x;
+  // top pair plus a draw on a plain flop scores more (2026-12-22); top pair + gutshot stays top pair
+  if(F.sr>=3||(F.fd&&F.sr>=1))return tp&&!x?"TPWRAP":"WRAP"+x;
   if(x&&tp)return"TP";
-  if(F.sr===2)return"OE"+x;
-  if(F.fd)return"FD"+x;
+  if(F.sr===2)return tp&&!x?"TPOE":"OE"+x;
+  if(F.fd)return tp&&!x?"TPFD":"FD"+x;
   if(tp)return"TP";
   if(F.sr===1)return"GUT"+x;
   return"ZERO";
